@@ -3,8 +3,8 @@ package com.pokescan.app.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as listItems
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.material3.*
@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import coil.compose.AsyncImage
 import com.pokescan.app.data.api.TCGdexApi
 import com.pokescan.app.data.model.PokemonCardDetails
@@ -30,6 +32,9 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun CollectionScreen() {
+
+    val collectionListState = rememberLazyListState()
+    val collectionGridState = rememberLazyGridState()
 
     val context = LocalContext.current
 
@@ -85,6 +90,11 @@ fun CollectionScreen() {
         mutableStateOf(false)
     }
 
+    // Mode d'affichage principal
+    var collectionViewMode by remember {
+        mutableStateOf("Extensions")
+    }
+
     // Chargement des cartes possédées
     LaunchedEffect(Unit) {
 
@@ -94,6 +104,7 @@ fun CollectionScreen() {
             cards = withContext(Dispatchers.IO) {
 
                 ownedCardIds.mapNotNull { cardId ->
+
                     try {
                         TCGdexApi.service.getCard(cardId)
                     } catch (e: Exception) {
@@ -103,8 +114,11 @@ fun CollectionScreen() {
             }
 
         } catch (e: Exception) {
+
             error = e.message ?: "Erreur inconnue"
+
         } finally {
+
             loading = false
         }
     }
@@ -122,45 +136,113 @@ fun CollectionScreen() {
             progressExpanded = false
 
             try {
+
                 selectedSetDetails = withContext(Dispatchers.IO) {
                     TCGdexApi.service.getSet(setId)
                 }
+
             } catch (e: Exception) {
+
                 error = e.message ?: "Impossible de charger l'extension"
+
             } finally {
+
                 loadingSet = false
             }
 
         } else {
+
             selectedSetDetails = null
         }
     }
 
-    // Fiche détaillée d'une carte
+    // Cartes de l'extension sélectionnée
+    val setCards = selectedSetDetails?.cards.orEmpty()
+        .sortedWith(
+            compareBy<PokemonCard> {
+                it.localId.toIntOrNull() ?: Int.MAX_VALUE
+            }.thenBy {
+                it.localId
+            }
+        )
+
+    val ownedSetCards = setCards.filter {
+        it.id in ownedCardIds
+    }
+
+    val visibleCards = if (showOnlyOwned) {
+        ownedSetCards
+    } else {
+        setCards
+    }
+
+    // Toutes les cartes possédées
+    val allOwnedCards = cards
+        .sortedWith(
+            compareBy<PokemonCardDetails> {
+                it.set?.name ?: ""
+            }.thenBy {
+                it.localId.toIntOrNull() ?: Int.MAX_VALUE
+            }.thenBy {
+                it.localId
+            }
+        )
+
+    // Identifiants utilisés pour la navigation précédente/suivante
+    val navigationCardIds = if (selectedSetId != null) {
+        visibleCards.map { it.id }
+    } else {
+        allOwnedCards.map { it.id }
+    }
+
+    // Fiche détaillée
     selectedCardId?.let { cardId ->
+
+        val currentIndex = navigationCardIds.indexOf(cardId)
 
         CardDetailScreen(
             cardId = cardId,
             isOwned = cardId in ownedCardIds,
+
             onToggleOwned = {
+
+                val removingCard = cardId in ownedCardIds
 
                 val updated = repository.setOwned(
                     cardId,
-                    cardId !in ownedCardIds
+                    !removingCard
                 )
 
                 ownedCardIds = updated
 
-                if (cardId !in updated) {
-                    cards = cards.filterNot { it.id == cardId }
-                } else {
-                    // Recharger la carte ajoutée à la collection
-                    // pour mettre à jour ses informations.
-                    cards = cards
+                if (removingCard) {
+
+                    cards = cards.filterNot {
+                        it.id == cardId
+                    }
+
+                    // Retour à la collection après suppression
+                    selectedCardId = null
                 }
             },
+
             onBack = {
                 selectedCardId = null
+            },
+
+            onPrevious = {
+                if (currentIndex > 0) {
+                    selectedCardId = navigationCardIds[currentIndex - 1]
+                }
+            },
+
+            onNext = {
+                if (
+                    currentIndex >= 0 &&
+                    currentIndex < navigationCardIds.lastIndex
+                ) {
+                    selectedCardId = navigationCardIds[currentIndex + 1]
+                }
             }
         )
 
@@ -170,26 +252,6 @@ fun CollectionScreen() {
     // Écran d'une extension
     selectedSetId?.let { setId ->
 
-        val setCards = selectedSetDetails?.cards.orEmpty()
-            .sortedWith(
-                compareBy<PokemonCard> {
-                    it.localId.toIntOrNull() ?: Int.MAX_VALUE
-                }.thenBy {
-                    it.localId
-                }
-            )
-
-        val ownedSetCards = setCards.filter {
-            it.id in ownedCardIds
-        }
-
-        val visibleCards = if (showOnlyOwned) {
-            ownedSetCards
-        } else {
-            setCards
-        }
-
-        // Nombre de cartes officielles selon les informations TCGdex
         val officialCount = cards
             .firstOrNull { it.set?.id == setId }
             ?.set?.cardCount?.official ?: 0
@@ -199,6 +261,7 @@ fun CollectionScreen() {
         val secretCount = (totalCount - officialCount).coerceAtLeast(0)
 
         val ownedSecret = ownedSetCards.count { card ->
+
             card.localId.toIntOrNull()?.let {
                 it > officialCount
             } ?: false
@@ -258,6 +321,7 @@ fun CollectionScreen() {
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
+
                     CircularProgressIndicator(
                         color = Color(0xFFFFCB05)
                     )
@@ -270,7 +334,6 @@ fun CollectionScreen() {
                     color = Color.LightGray
                 )
 
-                // Progression compacte et repliable
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -294,7 +357,6 @@ fun CollectionScreen() {
                     )
                 }
 
-                // Détail des trois progressions
                 if (progressExpanded) {
 
                     Text(
@@ -346,7 +408,6 @@ fun CollectionScreen() {
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Filtres
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -374,15 +435,15 @@ fun CollectionScreen() {
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Grille des cartes
                 LazyVerticalGrid(
+                    state = collectionGridState,
                     columns = GridCells.Fixed(2),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 140.dp)
                 ) {
 
-                    items(
+                    gridItems(
                         items = visibleCards,
                         key = { card -> card.id }
                     ) { card ->
@@ -447,12 +508,12 @@ fun CollectionScreen() {
     val setGroups = cards
         .filter { it.set != null }
         .groupBy { it.set!!.id }
-        .mapNotNull { (_, setCards) ->
+        .mapNotNull { (_, groupedCards) ->
 
-            val set = setCards.first().set
+            val set = groupedCards.first().set
                 ?: return@mapNotNull null
 
-            set to setCards
+            set to groupedCards
         }
         .let { groups ->
 
@@ -536,49 +597,37 @@ fun CollectionScreen() {
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "MES EXTENSIONS",
+            text = "AFFICHAGE",
             color = Color.White,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
 
-        Box {
+        Spacer(modifier = Modifier.height(8.dp))
 
-            TextButton(
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+
+            FilterChip(
+                selected = collectionViewMode == "Extensions",
                 onClick = {
-                    sortMenuExpanded = true
+                    collectionViewMode = "Extensions"
+                },
+                label = {
+                    Text("Par extension")
                 }
-            ) {
-                Text(
-                    text = "Trier : $sortMode ▼",
-                    color = Color(0xFFFFCB05)
-                )
-            }
+            )
 
-            DropdownMenu(
-                expanded = sortMenuExpanded,
-                onDismissRequest = {
-                    sortMenuExpanded = false
+            FilterChip(
+                selected = collectionViewMode == "Toutes",
+                onClick = {
+                    collectionViewMode = "Toutes"
+                },
+                label = {
+                    Text("Toutes les cartes ($totalCards)")
                 }
-            ) {
-
-                listOf(
-                    "Progression",
-                    "Alphabétique",
-                    "Cartes possédées"
-                ).forEach { mode ->
-
-                    DropdownMenuItem(
-                        text = {
-                            Text(mode)
-                        },
-                        onClick = {
-                            sortMode = mode
-                            sortMenuExpanded = false
-                        }
-                    )
-                }
-            }
+            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -591,6 +640,7 @@ fun CollectionScreen() {
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
+
                     CircularProgressIndicator(
                         color = Color(0xFFFFCB05)
                     )
@@ -613,6 +663,62 @@ fun CollectionScreen() {
                 )
             }
 
+            collectionViewMode == "Toutes" -> {
+
+                Text(
+                    text = "TOUTES MES CARTES",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                LazyVerticalGrid(
+                    state = collectionGridState,
+                    columns = GridCells.Fixed(2),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 140.dp)
+                ) {
+
+                    gridItems(
+                        items = allOwnedCards,
+                        key = { card -> card.id }
+                    ) { card ->
+
+                        Column(
+                            modifier = Modifier.clickable {
+                                selectedCardId = card.id
+                            }
+                        ) {
+
+                            AsyncImage(
+                                model = card.image?.let {
+                                    "$it/high.png"
+                                },
+                                contentDescription = card.name,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.72f)
+                            )
+
+                            Text(
+                                text = card.name,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Text(
+                                text = "${card.set?.name ?: "Extension inconnue"} — #${card.localId}",
+                                color = Color.LightGray,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             setGroups.isEmpty() -> {
 
                 Text(
@@ -623,20 +729,70 @@ fun CollectionScreen() {
 
             else -> {
 
+                Text(
+                    text = "MES EXTENSIONS",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Box {
+
+                    TextButton(
+                        onClick = {
+                            sortMenuExpanded = true
+                        }
+                    ) {
+
+                        Text(
+                            text = "Trier : $sortMode ▼",
+                            color = Color(0xFFFFCB05)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = {
+                            sortMenuExpanded = false
+                        }
+                    ) {
+
+                        listOf(
+                            "Progression",
+                            "Alphabétique",
+                            "Cartes possédées"
+                        ).forEach { mode ->
+
+                            DropdownMenuItem(
+                                text = {
+                                    Text(mode)
+                                },
+                                onClick = {
+                                    sortMode = mode
+                                    sortMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 LazyColumn(
+                    state = collectionListState,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
 
-                    items(
+                    listItems(
                         items = setGroups,
                         key = {
                             it.first.id
                         }
-                    ) { (set, setCards) ->
+                    ) { (set, groupedCards) ->
 
                         SetCollectionCard(
                             set = set,
-                            ownedCount = setCards.size,
+                            ownedCount = groupedCards.size,
                             onClick = {
                                 selectedSetId = set.id
                             }

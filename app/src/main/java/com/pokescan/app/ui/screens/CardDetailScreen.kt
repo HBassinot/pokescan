@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +30,9 @@ fun CardDetailScreen(
     cardId: String,
     isOwned: Boolean,
     onToggleOwned: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null
 ) {
     var card by remember {
         mutableStateOf<PokemonCardDetails?>(null)
@@ -48,6 +51,11 @@ fun CardDetailScreen(
     }
 
     LaunchedEffect(cardId) {
+        loading = true
+        error = null
+        card = null
+        showZoom = false
+
         try {
             card = withContext(Dispatchers.IO) {
                 TCGdexApi.service.getCard(cardId)
@@ -64,6 +72,39 @@ fun CardDetailScreen(
             .fillMaxSize()
             .padding(16.dp)
             .verticalScroll(rememberScrollState())
+            .pointerInput(cardId, showZoom) {
+
+                if (!showZoom) {
+
+                    var totalDrag = 0f
+
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            totalDrag += dragAmount
+                        },
+                        onDragEnd = {
+
+                            val threshold = 80.dp.toPx()
+
+                            when {
+                                totalDrag < -threshold -> {
+                                    onNext?.invoke()
+                                }
+
+                                totalDrag > threshold -> {
+                                    onPrevious?.invoke()
+                                }
+                            }
+
+                            totalDrag = 0f
+                        },
+                        onDragCancel = {
+                            totalDrag = 0f
+                        }
+                    )
+                }
+            }
     ) {
 
         TextButton(onClick = onBack) {
@@ -71,6 +112,7 @@ fun CardDetailScreen(
         }
 
         when {
+
             loading -> {
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -97,7 +139,6 @@ fun CardDetailScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Image cliquable pour ouvrir le zoom
                 AsyncImage(
                     model = pokemon.image?.let { "$it/high.png" },
                     contentDescription = "Agrandir ${pokemon.name}",
@@ -202,7 +243,6 @@ fun CardDetailScreen(
                     }
                 }
 
-                // Fenêtre de zoom
                 if (showZoom && pokemon.image != null) {
                     ZoomableCardImage(
                         imageUrl = "${pokemon.image}/high.png",
@@ -240,7 +280,6 @@ private fun ZoomableCardImage(
             contentAlignment = Alignment.Center
         ) {
 
-            // Image avec zoom et déplacement
             AsyncImage(
                 model = imageUrl,
                 contentDescription = cardName,
@@ -285,7 +324,6 @@ private fun ZoomableCardImage(
                     }
             )
 
-            // Bouton fermer
             IconButton(
                 onClick = onClose,
                 modifier = Modifier
@@ -304,7 +342,6 @@ private fun ZoomableCardImage(
                 )
             }
 
-            // Instructions
             Text(
                 text = "Pince pour zoomer • Double-tap pour agrandir",
                 color = Color.White,

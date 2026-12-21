@@ -18,9 +18,13 @@ import com.pokescan.app.data.api.TCGdexApi
 import com.pokescan.app.data.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.lazy.rememberLazyListState
+
 
 @Composable
 fun CatalogScreen() {
+
+    val catalogListState = rememberLazyListState()
 
     var groups by remember {
         mutableStateOf<List<Pair<PokemonSerieBrief, List<PokemonSet>>>>(emptyList())
@@ -122,6 +126,7 @@ fun CatalogScreen() {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 LazyColumn(
+                    state = catalogListState,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
 

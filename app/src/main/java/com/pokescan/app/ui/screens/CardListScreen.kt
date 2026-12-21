@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,8 +22,6 @@ import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 
-
-
 @Composable
 fun CardListScreen(
     setId: String,
@@ -36,6 +35,7 @@ fun CardListScreen(
 
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+
     val context = LocalContext.current
 
     val preferences = remember {
@@ -48,6 +48,8 @@ fun CardListScreen(
                 ?: emptySet()
         )
     }
+
+    val gridState = rememberLazyGridState()
 
     fun updateCardStatus(cardId: String, owned: Boolean) {
         val updated = if (owned) {
@@ -68,6 +70,9 @@ fun CardListScreen(
     }
 
     LaunchedEffect(setId) {
+        loading = true
+        error = null
+
         try {
             val details = withContext(Dispatchers.IO) {
                 TCGdexApi.service.getSet(setId)
@@ -75,16 +80,8 @@ fun CardListScreen(
 
             cards = details.cards
 
-            android.util.Log.d(
-                "PokeScan",
-                "Extension : $setName"
-            )
-
-            android.util.Log.d(
-                "PokeScan",
-                "ID : $setId"
-            )
-
+            android.util.Log.d("PokeScan", "Extension : $setName")
+            android.util.Log.d("PokeScan", "ID : $setId")
             android.util.Log.d(
                 "PokeScan",
                 "Nombre de cartes : ${details.cards.size}"
@@ -104,19 +101,39 @@ fun CardListScreen(
     }
 
     selectedCardId?.let { cardId ->
+
+        val currentIndex = cards.indexOfFirst {
+            it.id == cardId
+        }
+
         CardDetailScreen(
             cardId = cardId,
             isOwned = cardId in ownedCardIds,
+
             onToggleOwned = {
                 updateCardStatus(
                     cardId,
                     cardId !in ownedCardIds
                 )
             },
+
             onBack = {
                 selectedCardId = null
+            },
+
+            onPrevious = {
+                if (currentIndex > 0) {
+                    selectedCardId = cards[currentIndex - 1].id
+                }
+            },
+
+            onNext = {
+                if (currentIndex >= 0 && currentIndex < cards.lastIndex) {
+                    selectedCardId = cards[currentIndex + 1].id
+                }
             }
         )
+
         return
     }
 
@@ -126,6 +143,7 @@ fun CardListScreen(
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+
             TextButton(onClick = onBack) {
                 Text("← Retour")
             }
@@ -138,6 +156,7 @@ fun CardListScreen(
         }
 
         when {
+
             loading -> CircularProgressIndicator()
 
             error != null -> Text(
@@ -145,26 +164,34 @@ fun CardListScreen(
                 color = Color.Red
             )
 
-
             else -> {
+
                 Text(
                     text = "${cards.size} cartes",
                     color = Color.LightGray
                 )
 
                 if (cards.isEmpty()) {
+
                     Text(
                         text = "Aucune carte disponible dans la base TCGdex.",
                         color = Color.LightGray,
                         modifier = Modifier.padding(top = 20.dp)
                     )
+
                 } else {
+
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(2),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(cards) { card ->
+
+                        items(
+                            items = cards,
+                            key = { card -> card.id }
+                        ) { card ->
 
                             Column(
                                 modifier = Modifier
@@ -177,7 +204,9 @@ fun CardListScreen(
                                 Box {
 
                                     AsyncImage(
-                                        model = card.image?.let { "$it/high.png" },
+                                        model = card.image?.let {
+                                            "$it/high.png"
+                                        },
                                         contentDescription = card.name,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -194,6 +223,7 @@ fun CardListScreen(
                                             .align(Alignment.TopEnd)
                                             .padding(6.dp)
                                     ) {
+
                                         Text(
                                             text = if (card.id in ownedCardIds) {
                                                 "POSSÉDÉE"
